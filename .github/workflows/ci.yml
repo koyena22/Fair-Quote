@@ -1,0 +1,66 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read                     # least privilege: CI only reads the repo
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt -r api/requirements.txt
+      - run: ruff check src api tests
+      - run: pytest -q
+
+  smoke-train:                       # the whole training path works on a small sample
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      MLFLOW_TRACKING_URI: sqlite:///ci.db   # throwaway registry, no server needed
+      MLFLOW_DISABLE_TELEMETRY: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - run: python src/generate_data.py --rows 1500
+      - run: python src/validate.py
+      - run: python src/train.py
+      - run: python src/evaluate.py
+
+  infra:                             # Terraform really creates the buckets, on Floci
+    runs-on: ubuntu-latest
+    services:
+      floci:
+        image: floci/floci:latest
+        ports: ["4566:4566"]
+    env:
+      AWS_ENDPOINT_URL: http://localhost:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: for i in $(seq 1 30); do aws s3 ls && break; sleep 2; done   # wait for Floci
+      - run: terraform init -input=false && terraform apply -auto-approve
+        working-directory: infra
+      - run: aws s3 ls
+
+  image:                             # build the API image and block known vulnerabilities
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t fairquote-api:${{ github.sha }} ./api
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: fairquote-api:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true         # only fail on problems that have a fix
+          exit-code: "1"
