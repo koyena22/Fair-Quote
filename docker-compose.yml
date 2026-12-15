@@ -1,10 +1,24 @@
 name: fairquote
 
-x-aws-env: &aws-env            # one place for the fake AWS credentials Floci accepts
+x-aws-env: &aws-env
   AWS_ENDPOINT_URL: http://floci:4566
   AWS_ACCESS_KEY_ID: test
   AWS_SECRET_ACCESS_KEY: test
   AWS_DEFAULT_REGION: us-east-1
+
+x-api: &api                    # shared settings for both API colours
+  build: ./api
+  image: fairquote-api:${GIT_SHA:-dev}
+  env_file: .env               # API_KEY lives here, never in Git
+  read_only: true              # nothing can be written into the container...
+  tmpfs: [/tmp]                # ...except temporary files
+  user: "10001"
+  restart: unless-stopped
+  depends_on:
+    mlflow: {condition: service_started}
+  deploy:
+    resources:
+      limits: {cpus: "1.0", memory: 768M}
 
 services:
   floci:
@@ -40,6 +54,29 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       floci: {condition: service_started}
+
+  api-blue:                    # stable: serves @champion
+    <<: *api
+    environment:
+      <<: *aws-env
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MODEL_URI: models:/fairquote@champion
+      PREDICTION_BUCKET: fairquote-predictions
+
+  api-green:                   # canary: serves @candidate, only during a release
+    <<: *api
+    profiles: ["canary"]
+    environment:
+      <<: *aws-env
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MODEL_URI: models:/fairquote@candidate
+      PREDICTION_BUCKET: fairquote-predictions
+
+  gateway:
+    image: nginx:1.27-alpine
+    ports: ["8080:80"]
+    volumes: ["./gateway/live:/etc/nginx/conf.d:ro"]
+    depends_on: [api-blue]
 
 volumes:
   pgdata:
