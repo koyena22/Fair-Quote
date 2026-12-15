@@ -1,0 +1,5 @@
+outs:
+- md5: 2486edf930d87652e29173f3c8774586
+  size: 386539
+  hash: md5
+  path: quotes.csv
