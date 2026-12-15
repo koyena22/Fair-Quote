@@ -1,0 +1,14 @@
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.floci/
+mlruns/
+*.db
+metrics.json
+drift_report.json
+data/*.csv
+infra/.terraform/
+infra/terraform.tfstate*
+gateway/live/*.conf
