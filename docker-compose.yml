@@ -1,9 +1,45 @@
 name: fairquote
 
+x-aws-env: &aws-env            # one place for the fake AWS credentials Floci accepts
+  AWS_ENDPOINT_URL: http://floci:4566
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_DEFAULT_REGION: us-east-1
+
 services:
   floci:
     image: floci/floci:latest
     environment:
-      FLOCI_HOSTNAME: floci      # URLs Floci returns point at this container name
+      FLOCI_HOSTNAME: floci
     ports: ["4566:4566"]
-    volumes: ["./.floci:/app/data"]   # buckets survive a restart
+    volumes: ["./.floci:/app/data"]
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mlflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mlflow}
+      POSTGRES_DB: mlflow
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlflow"]
+      interval: 5s
+      retries: 10
+
+  mlflow:
+    build: ./mlflow-server
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri postgresql+psycopg2://mlflow:${POSTGRES_PASSWORD:-mlflow}@postgres/mlflow
+      --artifacts-destination s3://mlflow-artifacts
+      --allowed-hosts localhost,localhost:5000,127.0.0.1,127.0.0.1:5000,mlflow,mlflow:5000
+    environment:
+      <<: *aws-env
+      MLFLOW_S3_ENDPOINT_URL: http://floci:4566
+    ports: ["5000:5000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      floci: {condition: service_started}
+
+volumes:
+  pgdata:
