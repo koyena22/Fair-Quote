@@ -1,0 +1,9 @@
+name: fairquote
+
+services:
+  floci:
+    image: floci/floci:latest
+    environment:
+      FLOCI_HOSTNAME: floci      # URLs Floci returns point at this container name
+    ports: ["4566:4566"]
+    volumes: ["./.floci:/app/data"]   # buckets survive a restart
