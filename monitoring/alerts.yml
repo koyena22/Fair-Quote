@@ -1,0 +1,22 @@
+groups:
+  - name: fairquote
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{job="fairquote", status="5xx"}[5m]))
+            / sum(rate(http_requests_total{job="fairquote"}[5m])) > 0.02
+        for: 5m
+        labels: {severity: page}
+        annotations: {summary: "More than 2% of FairQuote requests are failing"}
+      - alert: SlowScoring
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_highr_seconds_bucket{job="fairquote"}[5m]))) > 0.5
+        for: 10m
+        labels: {severity: ticket}
+        annotations: {summary: "p95 latency above 500 ms"}
+      - alert: ApiDown
+        expr: up{job="fairquote", instance="api-blue:8000"} == 0
+        for: 2m
+        labels: {severity: page}
+        annotations: {summary: "The champion API is not answering"}
