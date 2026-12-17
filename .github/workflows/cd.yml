@@ -1,0 +1,72 @@
+name: cd
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "api/**", "params.yaml", "data/*.dvc"]
+  workflow_dispatch:                 # drift.yml and the Actions tab can start it
+
+concurrency: {group: cd, cancel-in-progress: false}   # never two releases at once
+
+env:
+  AWS_ENDPOINT_URL: http://localhost:4566
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_DEFAULT_REGION: us-east-1
+  MLFLOW_TRACKING_URI: http://localhost:5000
+  MLFLOW_DISABLE_TELEMETRY: "true"
+  GIT_SHA: ${{ github.sha }}
+
+jobs:
+  release:
+    runs-on: self-hosted
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ${{ vars.DEPLOY_DIR }}
+    steps:
+      - name: Sync deploy folder to this commit
+        run: git fetch origin && git checkout --force ${{ github.sha }}
+      - name: Install pinned packages
+        run: .venv/bin/pip install -q -r requirements.txt
+      - name: Pull the versioned dataset
+        run: .venv/bin/dvc pull
+      - name: Validate data
+        run: .venv/bin/python src/validate.py
+      - name: Train candidate and challenger
+        run: .venv/bin/python src/train.py
+      - name: Quality gate
+        run: .venv/bin/python src/evaluate.py
+      - name: Build API image
+        run: docker compose build api-blue
+      - name: Scan image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: fairquote-api:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Start canary (10% of traffic)
+        run: |
+          .venv/bin/python src/promote.py --stage candidate
+          docker compose --profile canary up -d --no-deps api-green
+          for i in $(seq 1 40); do docker compose exec -T api-green python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')" && break; sleep 3; done
+          cp gateway/canary.conf gateway/live/default.conf && docker compose exec -T gateway nginx -s reload
+      - name: Send traffic for 5 minutes
+        run: |
+          set -a; source .env; set +a
+          for i in 1 2 3 4 5; do .venv/bin/python monitoring/simulate_traffic.py --n 100; sleep 45; done
+      - name: Judge the canary
+        run: .venv/bin/python src/canary_check.py
+      - name: Promote to champion
+        run: |
+          .venv/bin/python src/promote.py --stage champion
+          docker compose up -d --no-deps --force-recreate api-blue
+          for i in $(seq 1 40); do docker compose exec -T api-blue python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')" && break; sleep 3; done
+          cp gateway/stable.conf gateway/live/default.conf && docker compose exec -T gateway nginx -s reload
+          docker compose --profile canary stop api-green
+      - name: Roll back the canary
+        if: failure()
+        run: |
+          cp gateway/stable.conf gateway/live/default.conf && docker compose exec -T gateway nginx -s reload || true
+          docker compose --profile canary stop api-green || true
+          .venv/bin/python src/promote.py --stage abort || true
