@@ -1,0 +1,13 @@
+name: rollback
+on: workflow_dispatch                # a button in the Actions tab
+jobs:
+  rollback:
+    runs-on: self-hosted
+    env:
+      MLFLOW_TRACKING_URI: http://localhost:5000
+    defaults:
+      run:
+        working-directory: ${{ vars.DEPLOY_DIR }}
+    steps:
+      - run: .venv/bin/python src/rollback.py
+      - run: docker compose restart api-blue      # reloads @champion at start-up
