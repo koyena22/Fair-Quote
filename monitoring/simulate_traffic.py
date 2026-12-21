@@ -11,10 +11,11 @@ from generate_data import generate  # noqa: E402
 ap = argparse.ArgumentParser()
 ap.add_argument("--n", type=int, default=200)
 ap.add_argument("--shift", action="store_true")
+ap.add_argument("--seed", type=int, default=99)
 ap.add_argument("--url", default="http://localhost:8080/v1/quotes/score")
 a = ap.parse_args()
 
-df = generate(a.n, seed=99, shift=a.shift)
+df = generate(a.n, seed=a.seed, shift=a.shift)
 ok = 0
 for row in df.to_dict("records"):
     body = {k: (bool(v) if k in ("quarter_end", "competitive") else v) for k, v in row.items()}
