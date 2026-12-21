@@ -36,6 +36,8 @@ def generate(rows: int, seed: int, shift: bool = False) -> pd.DataFrame:
     y = (base + size + np.array([TERM[t] for t in term]) + np.array([DEAL[d] for d in deal])
          + np.array([REGION[r] for r in region]) + 3.5 * quarter_end + 5.0 * competitive
          + rng.normal(0, 4.0, rows))
+    if shift:  # ...and the rules changed too: cloud vendors now give 8 points more
+        y = y + 8.0 * (cat == "Cloud commit")
     return pd.DataFrame({
         "category": cat, "annual_list_price": price.round(-2), "term_years": term,
         "deal_type": deal, "region": region, "quarter_end": quarter_end,

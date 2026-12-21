@@ -32,7 +32,7 @@ traffic:         ## send 200 normal quotes through the gateway
 	set -a; source .env; set +a; $(PY) monitoring/simulate_traffic.py --n 200
 
 drift-demo:      ## send drifted quotes, then run the drift check
-	set -a; source .env; set +a; $(PY) monitoring/simulate_traffic.py --n 300 --shift
+	set -a; source .env; set +a; $(PY) monitoring/simulate_traffic.py --n 500 --shift --seed 21
 	$(PY) monitoring/drift.py
 
 rollback:        ## @champion <- @previous, reload API
