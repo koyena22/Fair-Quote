@@ -5,6 +5,6 @@ train:
   test_size: 0.2
   ridge_alpha: 1.0
   gbm_max_iter: 200
-  size_by_category: false   # demo: flip to true -> better model passes the gate
+  size_by_category: true   # demo: flip to true -> better model passes the gate
 gate:
   max_mae: 5.0              # absolute ceiling, discount points
